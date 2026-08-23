@@ -23,7 +23,8 @@ updating itself.
 > links, categories, a reachability dot, host and per-container vitals, a
 > keyboard search and theming. It has
 > no *per-service* API widgets — no Sonarr queue depth, no qBittorrent speeds — no
-> bookmarks, and no login; access control is the nginx ACL below. If you want live per-service API panels, you want
+> bookmarks, and no login; access control is `ALLOWED_NETWORKS` and whatever is
+> in front of it. If you want live per-service API panels, you want
 > [Homepage](https://github.com/gethomepage/homepage) or
 > [Homarr](https://github.com/homarr-labs/homarr), and they are good at it. What
 > those ask for in return is a `homepage.*` label on every container or a tile
@@ -33,8 +34,7 @@ In edit mode you drag a service to another category and click it to rename.
 Both stick; everything else keeps deriving itself.
 
 ```bash
-docker compose up -d     # pull and start
-./nginx/apply.sh         # make it the page served at the bare IP
+docker compose up -d     # pull and start; the page is on :8500
 ```
 
 Prebuilt multi-arch images are published on every push to
@@ -319,73 +319,60 @@ for a modest fleet, sequentially. Asking with `one_shot=true` skips that wait;
 measured at under a second for the same fleet, which is why this runs inline
 with every refresh rather than needing its own schedule.
 
-## The nginx snippet
+## Where it is served, and who can reach it
 
-`./nginx/apply.sh` detects the host's address, its LAN subnet (from the
-interface's real prefix, not an assumed /24), the tailnet address, the hostname,
-and the proxy container — then renders `nginx/lan-landing.conf.template` and
-installs it. `--show` prints what it would do and changes nothing; `--remove`
-uninstalls.
+The container serves the page itself, with gunicorn — there is nothing else to
+install and no snippet to apply anywhere. It listens on **8500 inside the
+container**, and the host port is the left-hand number in `docker-compose.yml`:
 
-It's idempotent and safe: it backs up the proxy's `custom/http.conf`, replaces
-only its own `# BEGIN/END lan-landing` block, runs `nginx -t`, and restores the
-backup without reloading if the test fails. Anything else in that file is
-preserved byte for byte. It keeps the five most recent backups.
+```yaml
+ports:
+  - '8500:8500'    # http://<this-box>:8500
+  - '80:8500'      # http://<this-box>/ , if nothing else has port 80
+```
 
-Why a snippet rather than the NPM GUI: NPM's proxy hosts are keyed on domain
-names, and its "Default Site" setting offers only a redirect, a 404, or static
-HTML — none of which can point a bare IP at a container. Why `server_name` rather
-than `default_server`: an exact name match already beats the implicit default, so
-NPM's fallback block keeps answering Let's Encrypt HTTP-01 challenges and junk
-traffic to the public IP.
+If a reverse proxy already owns port 80 on the host, give the dashboard a
+hostname in that proxy the same way you would for any other service, pointing
+at the host port above. There is nothing special about this container from the
+proxy's point of view.
 
-## Access and security
+The page is **unauthenticated** and lists the internal port map of the whole
+box, so it is meant to stay internal. `ALLOWED_NETWORKS` is the control it has
+for that: set it to the networks that may load the page and everything else
+gets a 403.
 
-The page is **unauthenticated** and reveals the internal port map of the whole
-server, so it must not be published. Two things keep it internal:
+```yaml
+ALLOWED_NETWORKS: '192.168.1.0/24,100.64.0.0/10'   # LAN plus a tailnet
+```
 
-- No proxy host points a public domain at it.
-- The nginx block matches only the box's own names, and its `location /` allows
-  the detected LAN subnet, the Tailscale range (only if a tailnet exists), and
-  loopback. This matters because if 80/443 are forwarded at the router, a forged
-  Host header *does* reach this vhost, and the ACL is what stops it.
+Four things worth knowing about it, since access control that fails quietly is
+worse than none:
 
-The docker bridge ranges are deliberately **not** allowed. NPM publishes port 80
-over IPv6 through docker's userland proxy (ip6tables NAT is off by default),
-which rewrites the peer address: a request to the box's routable IPv6 address
-arrives at nginx as the bridge gateway, on the IPv4 socket — indistinguishable
-from a container on that bridge. Allowing `172.16.0.0/12` would therefore expose
-the page to the whole IPv6 internet. The cost is that `curl` from another
-container gets 403; nothing needs that. (IPv4 is DNAT'd and preserves the real
-source, so the LAN rule works as written.)
+- It reads the **peer address only, never `X-Forwarded-For`**. That header is
+  client-supplied, so honouring it would turn the check into a formality any
+  request could pass by asserting it is local.
+- Which means that **behind a reverse proxy it is not useful** — every request
+  genuinely arrives from the proxy. Restrict at the proxy in that case; this is
+  for the direct-access setup the compose file publishes.
+- **Loopback is always allowed**, whatever the setting: it can only come from
+  inside the container's own network namespace, and it is how the healthcheck
+  reaches `/healthz`.
+- If you allow your LAN and an IPv6 client still gets 403, that is Docker's
+  **userland proxy rewriting the peer address** — IPv6 has no NAT by default, so
+  the request arrives from the bridge gateway. Every refusal is logged once with
+  the address that was actually refused, so `docker logs` says what to allow.
+  Allowing the bridge range works but means any container on that bridge can
+  load the page, so decide that deliberately.
 
-**Nothing here disables or degrades IPv6.** No host sysctl, no daemon config, and
-no other vhost is touched — this block simply doesn't add an IPv6 listener of its
-own. Container IPv6 to smart devices is unaffected.
+Left unset (the default), anyone who can reach the port can load the page —
+which is the honest description of a container published on a LAN, and fine on
+a network you trust.
 
 **On the socket mount:** `:ro` protects the socket *file*, not the API — it does
 not restrict which Docker API calls are possible. What limits this container is
 that its code only lists, inspects, and reads archives; it never starts, stops or
 execs anything. Anyone who can reach a docker socket effectively has root on the
 host, which is the usual reason to keep this page internal.
-
-Verified behaviour on the reference box:
-
-| From | Result |
-| --- | --- |
-| LAN IPv4 | 200, landing page |
-| Tailscale address | 200, landing page |
-| Hostname resolving to IPv4 | 200, landing page |
-| Hostname resolving to IPv6 | 403 — see below |
-| Public IPv6 + forged `Host` | 403 |
-| Another container on a docker bridge | 403 |
-| Existing proxied domains | unchanged |
-| Unknown hostname | unchanged, proxy's default site |
-
-Note on the hostname: on the reference box `debian-parallels` resolves to IPv6
-addresses only, so browsing it by name takes the IPv6 path and gets 403 like any
-other IPv6 request. Browse the v4 address, or add an A record / `hosts` entry if
-you want the name to work.
 
 ## Configuration
 
@@ -401,11 +388,13 @@ All optional, set in `docker-compose.yml`:
 | `EDGE_CONFIG_DIR` | unset | read proxy config from a mount instead of the API |
 | `FAVICON_FALLBACK` | `true` | ask services for their own favicon when the icon set misses |
 | `ALLOW_EDIT` | `true` | enable edit mode and the endpoints that write to it |
+| `ALLOWED_NETWORKS` | unset | CIDRs allowed to load the page at all; everything else gets 403 |
 | `SHOW_STATS` | `true` | allow stats at all: the vitals strip, per-container memory, and the header switch for them |
 | `CUSTOMISATIONS_PATH` | `/config/customisations.json` | where edit-mode changes are stored |
 | `ICON_MISS_TTL_HOURS` | `24` | how long a "no icon found" result is remembered |
 
-`apply.sh` honours `HOST_IP`, `APP_PORT`, `NPM_CONTAINER`, `EXTRA_ALLOW`.
+`PORT` (default `8500`) changes the port *inside* the container; the host port
+is the compose mapping, not this.
 
 ## Editing from the page
 
@@ -496,9 +485,9 @@ The sidebar version keeps edit mode, so that's the one to use for rearranging.
    there is no problem. If HA is HTTPS, either give this page a TLS hostname
    through your proxy or use the sidebar link instead of an embedded card.
 2. **The iframe loads from your browser, not from HA.** So the *viewing device*
-   must be allowed by the nginx ACL: on the LAN or the tailnet. Viewing HA
-   remotely through Nabu Casa will show an empty card unless the device is also
-   on the tailnet.
+   must be able to reach the dashboard, and be allowed by `ALLOWED_NETWORKS` if
+   you set it. Viewing HA remotely through Nabu Casa will show an empty card
+   unless the device is also on the LAN or tailnet.
 3. **Theme.** Left alone the page follows the device's light/dark setting, which
    usually matches HA. Pin it with `theme=` if you use a fixed HA theme.
 
@@ -592,7 +581,4 @@ app/store.py                    customisation store: atomic writes, category rul
 app/stats.py                    host vitals from /proc + docker info, no mounts
 app/templates/index.html
 app/static/{style.css,app.js,favicon.svg}
-nginx/lan-landing.conf.template source for the server block
-nginx/apply.sh                  detects, renders, installs, nginx -t, rollback
-nginx/lan-landing.generated.conf  last rendered output (generated)
 ```

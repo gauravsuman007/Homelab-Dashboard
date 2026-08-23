@@ -461,6 +461,34 @@ jobs:
           finally:
               server.ALLOW_EDIT = readonly
 
+          # ALLOWED_NETWORKS. The failure that matters is the quiet one: a
+          # check that looks enabled but lets everything through, or one that
+          # locks out the container's own healthcheck.
+          assert server.ALLOWED_NETWORKS == [], "unset means anyone who can reach the port"
+          assert server._parse_networks("192.168.1.0/24, 10.0.0.0/8")
+          assert server._parse_networks("not-a-network") == [], "a typo must not match everything"
+          assert len(server._parse_networks("192.168.1.0/24,nonsense")) == 1, "one bad entry, one good"
+
+          server.ALLOWED_NETWORKS = server._parse_networks("192.168.1.0/24")
+          try:
+              # Loopback stays exempt however the variable is set: it is how
+              # the compose healthcheck reaches /healthz, and without the
+              # exemption the container marks itself unhealthy the moment this
+              # is switched on. (The test client presents as 127.0.0.1.)
+              # (The test client presents as 127.0.0.1.) /healthz itself is
+              # 503 here because no scan can succeed without a socket, so what
+              # matters is that it is not *403*: the check must not be what
+              # stands between the container and its own healthcheck.
+              assert client.get("/").status_code == 200, "loopback is exempt"
+              assert client.get("/healthz").status_code != 403, "the healthcheck must survive this"
+              assert client.get("/", environ_base={"REMOTE_ADDR": "192.168.1.55"}).status_code == 200
+              assert client.get("/", environ_base={"REMOTE_ADDR": "8.8.8.8"}).status_code == 403
+              # A forged forwarding header must not talk its way in.
+              assert client.get("/", environ_base={"REMOTE_ADDR": "8.8.8.8"},
+                                headers={"X-Forwarded-For": "192.168.1.55"}).status_code == 403
+          finally:
+              server.ALLOWED_NETWORKS = []
+
           embed = client.get("/?embed=1&compact=1&theme=light").data.decode()
           assert 'id="vitals"' not in embed, "compact must not spend rows on vitals"
           assert 'class="bg-plain embed compact"' in embed

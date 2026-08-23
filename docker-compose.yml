@@ -3,18 +3,19 @@
 # in front, where its config lives, which addresses mean "this box", and the URLs
 # to link to -- is discovered at runtime.
 services:
-  lan-landing:
+  homelab-dashboard:
     # Multi-arch image (amd64, 386, arm/v7, arm64) published by CI on every push,
     # so this same file works on a server, a NAS, or a Pi. Update with
     # `docker compose pull && docker compose up -d`.
     image: ghcr.io/gauravsuman007/homelab-dashboard:latest
     # To run your own build instead, uncomment this and use `up -d --build`.
     # build: .
-    container_name: lan-landing
+    container_name: homelab-dashboard
     restart: unless-stopped
     ports:
-      # Published on all interfaces so the reverse-proxy container can reach it
-      # via the host. Exposure is controlled at the edge, in nginx/lan-landing.conf.
+      # Change the left-hand number to serve on a different host port; the
+      # container always listens on 8500 inside. Use '80:8500' to have it
+      # answer at http://<this-box>/ directly, if nothing else has port 80.
       - '8500:8500'
     environment:
       SITE_TITLE: Home Server
@@ -26,6 +27,12 @@ services:
       # considering: the page is unauthenticated, so anyone who can open it can
       # also rename and re-file things.
       ALLOW_EDIT: 'true'
+      # The page lists the internal port map of the whole box, so it is meant
+      # to stay internal. Set this to the networks allowed to load it and
+      # everything else gets a 403 -- comma-separated CIDRs, e.g.
+      # '192.168.1.0/24,100.64.0.0/10' for your LAN plus a tailnet. Empty (the
+      # default) means anyone who can reach the port can load the page.
+      ALLOWED_NETWORKS: ''
       # Optional, and normally unnecessary -- see README "Auto-detection".
       # HOST_IPS: 192.168.1.10,100.64.0.5
       # EDGE_CONFIG_DIR: /npm/proxy_host

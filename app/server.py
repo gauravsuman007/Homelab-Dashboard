@@ -1,4 +1,4 @@
-"""LAN landing page for everything running on this box.
+"""Homelab dashboard: a page for everything running on this box.
 
 Serves a single page listing the running containers with a link to each web UI,
 plus its public hostname when the reverse proxy in front of this box has one
@@ -11,9 +11,9 @@ are built from the Host header of the request being served -- so the same
 container works unchanged on any host, and links follow however the visitor got
 here (LAN address, Tailscale address, or hostname).
 
-The page is unauthenticated and lists the whole internal port map, so it must
-stay internal. That is enforced at the nginx edge (see ``nginx/lan-landing.conf``),
-not here: this app has no reliable notion of who is asking.
+The page is unauthenticated and lists the whole internal port map, so it is
+meant to stay internal. ``ALLOWED_NETWORKS`` is the one control it has for
+that; anything stricter belongs to whatever is in front of it.
 
 Endpoints
     GET /              the page
@@ -25,6 +25,7 @@ Endpoints
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import logging
 import os
 import re
@@ -46,7 +47,7 @@ logging.basicConfig(
     level=os.environ.get("LOG_LEVEL", "INFO"),
     format="%(asctime)s %(levelname)s %(name)s %(message)s",
 )
-log = logging.getLogger("lan-landing")
+log = logging.getLogger("homelab-dashboard")
 
 # Every setting below is optional. HOST_IPS exists only for the one case
 # discovery cannot resolve on its own (a box publishing a single service, before
@@ -63,6 +64,31 @@ CUSTOMISATIONS_PATH = os.environ.get("CUSTOMISATIONS_PATH", "/config/customisati
 # The page is unauthenticated, so anyone who can load it can also edit it. Set
 # false to serve a read-only dashboard.
 ALLOW_EDIT = os.environ.get("ALLOW_EDIT", "true").lower() in {"1", "true", "yes"}
+
+
+def _parse_networks(raw: str) -> list:
+    """CIDRs from a comma-separated string, skipping anything unparseable.
+
+    A typo must not lock the page out of its own network: an unusable entry is
+    logged and dropped rather than silently matching nothing (or everything).
+    """
+    nets = []
+    for item in raw.replace(" ", "").split(","):
+        if not item:
+            continue
+        try:
+            nets.append(ipaddress.ip_network(item, strict=False))
+        except ValueError:
+            log.warning("ignoring unparseable entry in ALLOWED_NETWORKS: %s", item)
+    return nets
+
+
+# Who may load the page at all. Empty (the default) means anyone who can reach
+# the port, which is the honest description of a container published on a LAN.
+# The page lists the internal port map of the whole box and links to
+# unauthenticated admin UIs, so a deployment that forwards its port from a
+# router wants this set.
+ALLOWED_NETWORKS = _parse_networks(os.environ.get("ALLOWED_NETWORKS", ""))
 # Host vitals in the header. Read from /proc and the socket -- no extra mounts --
 # so this is on by default; set false for a page that reports nothing about the
 # machine, which some people want on a screen visible to guests.
@@ -122,6 +148,10 @@ _state: dict = {
     # denylist you cannot see is indistinguishable from a bug.
     "suppressed": [],
 }
+
+# Peers already refused by ALLOWED_NETWORKS, so the log records each one once
+# rather than on every request.
+_refused: set = set()
 
 # Addresses visitors have reached this page by. Each one is, by definition, an
 # address of this box, which is exactly what upstream matching needs. Kept in
@@ -336,6 +366,39 @@ def _request_host() -> str:
         head, _, _ = value.partition("]")
         return head + "]"
     return value.split(":")[0]
+
+
+@app.before_request
+def _restrict_networks():
+    """403 anything outside ALLOWED_NETWORKS, when that is set.
+
+    Deliberately reads the peer address only, never X-Forwarded-For: a header
+    is client-supplied, so trusting it would turn this check into a formality
+    that any request can pass by asserting it is local. Behind a reverse proxy
+    every request genuinely arrives from the proxy, so restrict there instead
+    -- this is for the direct-access case, which is how the compose file
+    publishes it.
+    """
+    if not ALLOWED_NETWORKS:
+        return None
+    try:
+        peer = ipaddress.ip_address((request.remote_addr or "").strip())
+    except ValueError:
+        return Response("Forbidden", status=403, mimetype="text/plain")
+    # Loopback is always allowed: it can only come from inside this
+    # container's own network namespace, and it is how the compose
+    # healthcheck reaches /healthz. Without this, setting the variable would
+    # mark the container unhealthy.
+    if peer.is_loopback or any(peer in net for net in ALLOWED_NETWORKS):
+        return None
+    # Logged once per address, because the failure mode this has to be
+    # debuggable for is "I allowed my LAN and it still says Forbidden" --
+    # which is Docker's IPv6 userland proxy rewriting the peer to the bridge
+    # gateway. Seeing the address that was actually refused answers it.
+    if peer not in _refused:
+        _refused.add(peer)
+        log.warning("refused %s: not in ALLOWED_NETWORKS", peer)
+    return Response("Forbidden", status=403, mimetype="text/plain")
 
 
 @app.before_request
