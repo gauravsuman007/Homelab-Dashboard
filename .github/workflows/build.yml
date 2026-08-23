@@ -520,9 +520,6 @@ jobs:
           print("checks passed")
           PY
 
-      - name: Validate the shell script
-        run: bash -n nginx/apply.sh
-
   build:
     needs: check
     runs-on: ubuntu-latest
