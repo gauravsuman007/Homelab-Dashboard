@@ -1,0 +1,20 @@
+# Downloaded service icons, refilled on demand.
+cache/
+
+# Rendered by nginx/apply.sh from lan-landing.conf.template, host-specific.
+nginx/lan-landing.generated.conf
+
+# Local overrides of docker-compose.yml (compose merges this automatically).
+docker-compose.override.yml
+
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.DS_Store
+
+# Launch/marketing drafts are kept outside the repo on purpose -- they name
+# where and when to post, which is nobody else's business, and a stray copy
+# here would be published with the next push.
+docs/launch-posts.md
+launch-posts.md

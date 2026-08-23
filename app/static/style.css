@@ -1,0 +1,703 @@
+/* Landing page styling. Dark by default (it is a wall-mounted / phone-bookmark
+   page more often than a document), with a light palette under
+   prefers-color-scheme: light. Layout is a plain responsive grid -- no
+   framework, no external fonts, so the page renders with the LAN alone. */
+
+:root {
+  --bg: #0e1220;
+  --bg-soft: #161d33;
+  --card: #1a2238;
+  --card-hover: #222c48;
+  --line: #26314f;
+  --text: #e7ecf7;
+  --muted: #8d9bbd;
+  --accent: #5b8cff;
+  --up: #35d08b;
+  --down: #ef5b6b;
+  --idle: #6b7799;
+  --radius: 13px;
+}
+
+/* Dark is the default palette. The light one applies when the OS asks for it,
+   and again when ?theme=light pins it -- the two selectors cannot share a rule
+   because one is inside a media query, hence the repetition. */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f4f6fb;
+    --bg-soft: #ffffff;
+    --card: #ffffff;
+    --card-hover: #eef2fb;
+    --line: #dde3f0;
+    --text: #161d2e;
+    --muted: #5f6b85;
+  }
+}
+
+:root[data-theme="light"] {
+  --bg: #f4f6fb;
+  --bg-soft: #ffffff;
+  --card: #ffffff;
+  --card-hover: #eef2fb;
+  --line: #dde3f0;
+  --text: #161d2e;
+  --muted: #5f6b85;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 0 clamp(14px, 3vw, 34px) 56px;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Header ---------------------------------------------------------------- */
+
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 16px 0 14px;
+  margin-bottom: 8px;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(9px);
+  border-bottom: 1px solid var(--line);
+}
+
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand h1 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -0.2px; }
+
+.dot-logo {
+  width: 11px; height: 11px; border-radius: 50%;
+  background: var(--up);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--up) 22%, transparent);
+}
+
+.stats { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.stats strong { color: var(--text); font-weight: 600; }
+.stats .sep { opacity: 0.45; margin: 0 6px; }
+
+#filter {
+  margin-left: auto;
+  min-width: 190px;
+  flex: 0 1 260px;
+  padding: 8px 12px;
+  color: var(--text);
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font-size: 14px;
+}
+#filter:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.banner {
+  margin: 0 0 16px;
+  padding: 9px 13px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--down) 14%, var(--bg-soft));
+  border: 1px solid color-mix(in srgb, var(--down) 40%, var(--line));
+  font-size: 13px;
+}
+
+/* Categories and cards -------------------------------------------------- */
+
+.cat { margin: 26px 0 0; }
+.cat[hidden] { display: none; }
+
+.cat h2 {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0 0 12px;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.cat h2 .count {
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  font-size: 11px;
+  letter-spacing: 0;
+}
+
+.cards {
+  display: grid;
+  gap: 11px;
+  grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  transition: background 0.14s, border-color 0.14s, transform 0.14s;
+}
+.card:hover { background: var(--card-hover); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); transform: translateY(-1px); }
+.card[hidden] { display: none; }
+.card.stopped { opacity: 0.5; }
+
+.hit {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 13px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.icon {
+  flex: 0 0 auto;
+  width: 40px; height: 40px;
+  border-radius: 9px;
+  object-fit: contain;
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  padding: 3px;
+}
+
+.meta { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.name { font-weight: 570; letter-spacing: -0.1px; }
+.sub {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+.status {
+  margin-left: auto;
+  flex: 0 0 auto;
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--up);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--up) 20%, transparent);
+}
+.card.down .status { background: var(--down); box-shadow: 0 0 0 3px color-mix(in srgb, var(--down) 20%, transparent); }
+.card.idle .status { background: var(--idle); box-shadow: none; }
+
+.links {
+  display: flex; flex-wrap: wrap; gap: 6px;
+  padding: 0 13px 11px 64px;
+}
+
+.pub {
+  display: inline-flex; align-items: center; gap: 5px;
+  max-width: 100%;
+  padding: 3px 8px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  color: color-mix(in srgb, var(--accent) 78%, var(--text));
+  font-size: 11.5px;
+  text-decoration: none;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.pub:hover { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+.pub svg { flex: 0 0 auto; }
+
+/* Per-card memory. An icon-and-number pair rather than a labelled row, so it
+   stays a single unobtrusive line even on the narrowest card -- the share of
+   host RAM is one hover away in the title attribute. */
+.usage {
+  display: flex;
+  gap: 12px;
+  padding: 0 13px 11px 64px;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.use { display: inline-flex; align-items: center; gap: 4px; cursor: default; }
+.use svg { flex: 0 0 auto; opacity: 0.75; }
+
+/* "Not shown": the containers discovery filtered out, listed only in edit
+   mode. Deliberately plain and at the bottom -- it is a diagnostic, not part
+   of the page's normal furniture. */
+.left-out {
+  margin-top: 26px;
+  padding: 14px 16px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+}
+.left-out h2 { font-size: 13px; margin: 0; color: var(--text); }
+.left-out .field-note { margin: 4px 0 10px; }
+.left-out ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.left-out li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text);
+}
+.left-out .why { color: var(--muted); font-size: 12px; cursor: help; }
+.left-out li button { margin-left: auto; }
+
+/* Footer ---------------------------------------------------------------- */
+
+.empty-note { color: var(--muted); margin-top: 30px; }
+
+footer {
+  margin-top: 34px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
+footer a { color: var(--muted); }
+
+/* Edit mode -------------------------------------------------------------
+   Toggled by a class on <body>, so entering and leaving needs no request and
+   no re-render. Everything below is inert until that class is present. */
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  color: var(--muted);
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.icon-btn:hover { color: var(--text); border-color: var(--accent); }
+.icon-btn[aria-pressed="true"] {
+  color: var(--bg);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+/* Stats being on is the ordinary state, so it keeps the ordinary look -- the
+   filled treatment is edit mode's, and a permanently lit header button would
+   read as a warning. Only "off" is worth marking. */
+#stats-toggle[aria-pressed="true"] {
+  color: var(--muted);
+  background: var(--bg-soft);
+  border-color: var(--line);
+}
+#stats-toggle[aria-pressed="true"]:hover { color: var(--text); border-color: var(--accent); }
+#stats-toggle[aria-pressed="false"] { opacity: 0.6; }
+
+.icon-btn.tiny { padding: 0 6px; font-size: 12px; line-height: 1.6; }
+
+.hint {
+  margin: 0 0 6px;
+  padding: 9px 13px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-soft));
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line));
+  font-size: 13px;
+  color: var(--text);
+}
+
+/* An empty category is noise on the normal page but essential while editing --
+   it is where a first card gets dropped. */
+.cat.empty { display: none; }
+body.editing .cat.empty { display: block; }
+body.editing .cat.empty .cards {
+  min-height: 62px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+}
+
+.cat-del, .grip { display: none; }
+body.editing .cat-del { display: inline-block; }
+body.editing .cat-del:hover { color: var(--down); border-color: var(--down); }
+
+body.editing .cat-name {
+  padding: 1px 6px;
+  margin: -1px -6px;
+  border-radius: 6px;
+  outline: 1px dashed color-mix(in srgb, var(--accent) 45%, transparent);
+  cursor: text;
+}
+body.editing .cat-name:focus {
+  outline: 2px solid var(--accent);
+  color: var(--text);
+  background: var(--bg-soft);
+}
+
+body.editing .card { cursor: grab; }
+body.editing .card:active { cursor: grabbing; }
+body.editing .hit { pointer-events: none; }   /* a click edits, it does not open */
+body.editing .grip {
+  display: block;
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: -1px;
+}
+.card { position: relative; }
+.card.dragging { opacity: 0.45; }
+
+.cards.over {
+  outline: 2px dashed var(--accent);
+  outline-offset: 4px;
+  border-radius: var(--radius);
+}
+
+.add-cat {
+  margin-top: 18px;
+  padding: 9px 14px;
+  color: var(--accent);
+  background: transparent;
+  border: 1px dashed color-mix(in srgb, var(--accent) 50%, var(--line));
+  border-radius: 9px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.add-cat:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+
+/* Editor dialog --------------------------------------------------------- */
+
+dialog {
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  padding: 0;
+  color: var(--text);
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+dialog::backdrop { background: rgba(4, 7, 16, 0.62); }
+dialog form { padding: 18px; }
+dialog h3 { margin: 0 0 2px; font-size: 15px; }
+.editor-key {
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  word-break: break-all;
+}
+dialog label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+dialog input:not([type="range"]):not([type="color"]), dialog select {
+  width: 100%;
+  padding: 8px 10px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 14px;
+}
+dialog input:focus, dialog select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+dialog select { margin-bottom: 4px; }
+.field-note { margin: 5px 0 14px; color: var(--muted); font-size: 11.5px; }
+.field-note a { color: var(--accent); }
+.icon-row { display: flex; align-items: center; gap: 10px; }
+.icon-row .icon { flex: 0 0 auto; border: 1px solid var(--line); }
+#f-icon-url { margin-top: 7px; }
+
+.editor-error {
+  margin: 12px 0 0;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--down) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--down) 45%, transparent);
+  font-size: 12.5px;
+}
+
+dialog menu {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 18px 0 0;
+  padding: 0;
+}
+dialog menu .spacer { flex: 1; }
+dialog menu button, dialog .icon-row button {
+  padding: 8px 13px;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+dialog menu .ghost {
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--line);
+}
+dialog menu .ghost:hover { color: var(--text); border-color: var(--accent); }
+dialog menu .primary {
+  color: #fff;
+  background: var(--accent);
+  border: 1px solid var(--accent);
+}
+
+/* Drag handles and the element that follows the pointer ------------------
+   touch-action:none on the grips is what lets a drag begin there without the
+   browser claiming the gesture as a scroll. It is scoped to the handles, so a
+   swipe anywhere else on the page still scrolls normally. */
+
+.cat-grip {
+  display: none;
+  margin-right: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: -1px;
+  cursor: grab;
+  touch-action: none;
+}
+body.editing .cat-grip { display: inline-block; }
+body.editing .grip { touch-action: none; cursor: grab; }
+.cat.dragging { opacity: 0.5; }
+
+.drag-ghost {
+  position: fixed;
+  z-index: 60;
+  margin: 0;
+  pointer-events: none;
+  opacity: 0.9;
+  transform: rotate(1deg);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+}
+
+/* Embedded view ---------------------------------------------------------
+   ?embed=1 strips the page furniture so the grid can sit inside someone else's
+   card -- a Home Assistant dashboard, typically -- without a second copy of the
+   view existing anywhere. */
+
+body.embed { padding: 10px 12px 14px; }
+body.embed .bar,
+body.embed footer,
+body.embed .hint { display: none; }
+body.embed .cat { margin-top: 14px; }
+body.embed .cat:first-child { margin-top: 0; }
+
+/* ?compact=1: the same cards without the address line or public-link chips,
+   for a small card where only the icon, name and status need to read. */
+body.compact .sub,
+body.compact .links { display: none; }
+body.compact .cards { grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 8px; }
+body.compact .hit { padding: 9px 10px; gap: 9px; }
+body.compact .icon { width: 30px; height: 30px; }
+body.compact .name { font-size: 13.5px; }
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 50;
+  max-width: min(460px, calc(100vw - 32px));
+  padding: 10px 15px;
+  color: var(--text);
+  background: var(--card);
+  border: 1px solid color-mix(in srgb, var(--down) 50%, var(--line));
+  border-radius: 10px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.4);
+  font-size: 13px;
+}
+
+@media (max-width: 520px) {
+  .cards { grid-template-columns: 1fr; }
+  #filter { margin-left: 0; flex-basis: 100%; order: 3; }
+  .links { padding-left: 13px; }
+  .icon-btn .label { display: none; }
+}
+
+/* Host vitals -------------------------------------------------------------
+   Read from /proc and the Docker socket, so the strip needs no extra mounts.
+   Each chip hides itself when its source is unreadable, which is why the row
+   is a flex wrap rather than a fixed grid. */
+.vitals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  align-items: center;
+  margin: 0 0 18px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  font-size: 12px;
+  color: var(--muted);
+}
+.vital { display: flex; align-items: center; gap: 8px; }
+.vital-label {
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-size: 10px;
+}
+.vital-value { font-variant-numeric: tabular-nums; color: var(--text); }
+.meter {
+  width: 84px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+.meter i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+  transition: width 0.6s ease;
+}
+/* Past three quarters is worth noticing; past ninety is worth acting on. A
+   disk quietly filling up is the failure this strip exists to catch. */
+.meter i.warn { background: #e3a008; }
+.meter i.hot { background: var(--down); }
+
+/* Live search ------------------------------------------------------------- */
+.search { position: relative; display: flex; align-items: center; }
+.search-count {
+  position: absolute;
+  right: 10px;
+  font-size: 11px;
+  color: var(--muted);
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.search-count.none { color: var(--down, #e5534b); }
+#filter { padding-right: 76px; }
+
+/* Keyboard selection. Distinct from :hover so arrowing through results reads
+   clearly even while the pointer sits somewhere else on the page. */
+.card.selected {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+body.embed .vitals { margin-bottom: 12px; }
+body.compact .vitals { display: none; }
+
+@media (max-width: 520px) {
+  .meter { width: 56px; }
+  .vitals { gap: 6px 12px; font-size: 11px; }
+}
+
+/* Backgrounds --------------------------------------------------------------
+   Each is drawn with CSS on a fixed pseudo-element rather than an asset, so
+   they cost nothing to ship, scale to any screen, and follow the accent colour
+   and the theme automatically. `plain` emits nothing at all. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+/* A soft wash of the accent, brightest behind the header where the eye lands. */
+body.bg-glow::before {
+  background:
+    radial-gradient(60rem 30rem at 15% -10%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%),
+    radial-gradient(45rem 25rem at 95% 0%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 65%);
+}
+
+/* Blueprint grid. Lines are drawn from the text colour, so it inverts with the
+   theme without a second definition. */
+body.bg-grid::before {
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--text) 7%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--text) 7%, transparent) 1px, transparent 1px);
+  background-size: 34px 34px;
+  mask-image: radial-gradient(120% 90% at 50% 0%, #000 35%, transparent 85%);
+}
+
+body.bg-mesh::before {
+  background:
+    radial-gradient(35rem 35rem at 10% 10%, color-mix(in srgb, var(--accent) 20%, transparent), transparent 60%),
+    radial-gradient(30rem 30rem at 85% 20%, color-mix(in srgb, #a855f7 16%, transparent), transparent 60%),
+    radial-gradient(30rem 30rem at 60% 95%, color-mix(in srgb, #06b6d4 14%, transparent), transparent 60%);
+  filter: saturate(1.1);
+}
+
+/* A user-supplied image, always behind a scrim: an arbitrary photo under white
+   text is unreadable, so the dim is part of the feature rather than an option
+   to forget. The image is served from our own cache, never a remote host. */
+body.bg-image::before {
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--bg) var(--bg-dim, 55%), transparent),
+                    color-mix(in srgb, var(--bg) var(--bg-dim, 55%), transparent)),
+    var(--bg-image, none);
+  background-size: cover;
+  background-position: center;
+  background-attachment: fixed;
+}
+
+/* Appearance dialog -------------------------------------------------------- */
+.choices { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+.choices button {
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.choices button:hover { background: var(--card-hover); }
+.choices button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, var(--card));
+}
+
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.swatch {
+  /* Safari will not paint a background on a button that still has its native
+     appearance, which left the swatches as empty circles there. */
+  appearance: none;
+  -webkit-appearance: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  background: var(--s, var(--card));
+  cursor: pointer;
+  padding: 0;
+}
+.swatch[aria-pressed="true"] { border-color: var(--text); }
+.swatch.reset {
+  background: var(--card);
+  border: 1px dashed var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1;
+}
+#a-accent-custom {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: none;
+  cursor: pointer;
+}
+/* Marked like a swatch when the accent in force came from here rather than
+   from one of the presets. */
+#a-accent-custom[aria-pressed="true"] { border: 2px solid var(--text); }
+
+.inline-label { display: flex; justify-content: space-between; align-items: baseline; }
+#a-dim { width: 100%; accent-color: var(--accent); }
+
+/* The appearance sheet is wider than the card editor: eight swatches and four
+   background pills both want a single row each. */
+#appearance { width: min(460px, calc(100vw - 32px)); }
+#appearance label { margin-top: 14px; }
+#appearance label:first-of-type { margin-top: 0; }
+#appearance #a-bg-url { margin-top: 8px; }

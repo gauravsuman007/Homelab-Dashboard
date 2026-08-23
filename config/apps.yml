@@ -1,0 +1,76 @@
+# OPTIONAL. Delete this file and the page still works.
+#
+# Everything a card needs is derived from the Docker daemon:
+#
+#   name      the image's org.opencontainers.image.title label, else the image
+#             name, else the compose service name, else the container name.
+#             Duplicates are disambiguated automatically, so two containers of
+#             one image become "Example (Local)" and "Example (Remote)".
+#   icon      the image name, looked up in dashboard-icons; on a miss the
+#             service's own favicon is used; on a second miss, a letter tile.
+#   category  a built-in table of the common self-hosted apps (see
+#             CATEGORY_RULES in app/discovery.py). Unmatched services land in
+#             "Other".
+#   port      the published port, ranked to prefer one the reverse proxy already
+#             fronts. Host-network containers use the port their image declares
+#             as exposed, and the reverse proxy itself links to its admin port
+#             rather than the port it proxies for everything else.
+#
+# So this file is for correcting a guess, not for listing services. A new
+# container appears on the page whether or not it is mentioned here. Everything
+# below is cosmetic -- acronyms the deriver cannot know about, and one grouping
+# that is a personal preference.
+#
+# Available keys, all optional, under `apps:` keyed by container name (or a
+# prefix of it, which is handy for compose names carrying a project prefix and a
+# scale suffix):
+#
+#   name / icon / category      override the derived value
+#   port                        override the chosen host port
+#   scheme                      http (default) or https
+#   url                         a full LAN URL, replacing host:port entirely
+#   hidden: true                drop the card
+#   hidden: false               show it even though the denylist hides it
+#
+# Listing a container here also overrides the infrastructure denylist that
+# normally keeps databases and sidecars off the page -- though the easier way
+# is edit mode's "Not shown" panel, which lists what was filtered and puts any
+# of it back in one click, storing the same `hidden: false`.
+#
+# `hide:` takes container names to drop unconditionally. This service hides
+# itself automatically, so it does not need to be listed.
+
+# The entries below are examples, not a list to keep in step with anything.
+# They exist to show the shape of each correction; a key that matches no
+# container is simply ignored, so leaving them here is harmless, and deleting
+# the whole file is fine too.
+
+apps:
+  # Acronyms and product styling the deriver has no way to know.
+  rdtclient:
+    name: RDT Client
+  paperless-ngx:
+    name: Paperless-ngx
+
+  # Two containers of one image auto-disambiguate from their container names --
+  # "Example (Local)" and "Example (Remote)" -- so this is only needed to fix
+  # capitalisation. Pinning one name takes it out of the collision, so a pair
+  # has to be named together or not at all.
+  example_local:
+    name: Example (Local)
+  example_remote:
+    name: Example (Remote)
+
+  # Two halves of one product, where the frontend is the one worth clicking:
+  # the derived names are swapped round by hand.
+  riven:
+    name: Riven API
+  riven-frontend:
+    name: Riven
+
+  # Something with no favicon and no icon-set entry, plus a grouping no
+  # built-in rule could guess: borrow another project's icon and file it.
+  my-side-project:
+    name: My Side Project
+    icon: openproject
+    category: Projects
