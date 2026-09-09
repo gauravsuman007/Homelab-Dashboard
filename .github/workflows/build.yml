@@ -467,13 +467,19 @@ jobs:
           # "has there ever been a scan?" stays green over a view of the
           # machine that is hours out of date.
           import json as _json, time as _time
-          assert client.get("/healthz").status_code == 503, "no scan yet is not healthy"
 
           def scanned_at(seconds_ago):
+              # updated is set from the refresh thread, which on a runner that
+              # does have a socket may land at any moment -- so every case here
+              # states the age it is testing rather than trusting the state it
+              # inherits.
               with server._state_lock:
-                  server._state["updated"] = _time.time() - seconds_ago
+                  server._state["updated"] = 0.0 if seconds_ago is None else _time.time() - seconds_ago
               r = client.get("/healthz")
               return r.status_code, _json.loads(r.data)
+
+          code, body = scanned_at(None)
+          assert code == 503 and body["last_scan_age"] is None, "no scan yet is not healthy"
 
           code, body = scanned_at(0)
           assert code == 200 and body["stale"] is False
