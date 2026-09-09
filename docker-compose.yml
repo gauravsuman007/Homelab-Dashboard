@@ -12,6 +12,12 @@ services:
     # build: .
     container_name: homelab-dashboard
     restart: unless-stopped
+    labels:
+      # Watched by the autoheal service below. `restart:` only reacts to a
+      # process *exiting*; a container that stays up while its healthcheck
+      # fails is exactly what it does not cover.
+      autoheal: 'true'
+
     ports:
       # Change the left-hand number to serve on a different host port; the
       # container always listens on 8500 inside. Use '80:8500' to have it
@@ -47,9 +53,37 @@ services:
       - ./config:/config
       - ./cache:/cache
     healthcheck:
+      # /healthz is 503 when the last successful scan is too old, not just
+      # when the process is gone -- so this catches the failure that actually
+      # happens: the page still answering, from a snapshot hours out of date.
       test: ['CMD', 'python', '-c',
              "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8500/healthz',timeout=5).status==200 else 1)"]
-      interval: 60s
+      interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 30s
+      start_period: 60s
+
+  # Restarts any container on this host whose healthcheck has been failing,
+  # this one included. Docker has no built-in equivalent: `restart:` acts on
+  # exit codes, and an unhealthy-but-running container triggers nothing at all.
+  #
+  # It only touches containers labelled `autoheal: 'true'`, so adding it here
+  # does not put every container on the box under its control. Delete this
+  # service if the host already runs an autoheal; the label above means any
+  # instance will look after this container.
+  autoheal:
+    image: willfarrell/autoheal:latest
+    restart: unless-stopped
+    environment:
+      AUTOHEAL_CONTAINER_LABEL: autoheal
+      AUTOHEAL_INTERVAL: '15'
+      # Grace period after a container starts, before an unhealthy verdict
+      # counts. Longer than this app's start_period so a slow first scan on a
+      # cold box is never mistaken for a wedged one.
+      AUTOHEAL_START_PERIOD: '120'
+      AUTOHEAL_DEFAULT_STOP_TIMEOUT: '10'
+    volumes:
+      # Read-write in effect: restarting a container is a write to the API,
+      # which is the one thing this service exists to do. The dashboard itself
+      # still only ever reads.
+      - /var/run/docker.sock:/var/run/docker.sock

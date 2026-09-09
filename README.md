@@ -374,6 +374,46 @@ that its code only lists, inspects, and reads archives; it never starts, stops o
 execs anything. Anyone who can reach a docker socket effectively has root on the
 host, which is the usual reason to keep this page internal.
 
+## When it wedges
+
+Two failure modes are worth naming, because they look different from the
+outside and only one of them is what `restart:` covers.
+
+**The process dies.** Docker's `restart: unless-stopped` handles it. Nothing to
+add.
+
+**The process lives and the data stops.** The refresh loop is a background
+thread. If the Docker daemon stops answering — a host under memory pressure, a
+storage driver stall — that thread blocks or dies while gunicorn goes on
+serving requests perfectly well from the snapshot it already had. The page
+stays up and starts quietly lying: a view of the machine from hours ago, with
+dots that were green when it last looked.
+
+So `/healthz` reports **503 once the last successful scan is older than four
+refresh intervals** (two minutes minimum), and says how old it is:
+
+```json
+{"ok": false, "stale": true, "last_scan_age": 86400.0, "stale_after": 120}
+```
+
+The page itself keeps serving during that — being out of date is a reason to
+restart the container, not a reason to stop answering the people using it.
+
+Acting on that verdict needs one more piece, because **Docker does nothing
+about an unhealthy container**: `restart:` reacts to exit codes, and a
+container that stays up while its healthcheck fails triggers nothing at all.
+The compose file therefore ships an `autoheal` service, which restarts
+containers whose health has been failing. It only touches containers labelled
+`autoheal: 'true'`, so it is not quietly in charge of everything on the host;
+add that label to other containers to bring them under it. Delete the service
+if you already run one — the label is what matters, and any instance will find
+this container.
+
+Docker API calls also carry a **20s timeout** (`DOCKER_TIMEOUT`) rather than
+docker-py's default of 60, which is longer than the refresh interval itself: a
+stalled daemon should cost one logged error and a stale mark, not a thread
+parked for a minute.
+
 ## Configuration
 
 All optional, set in `docker-compose.yml`:
@@ -389,6 +429,7 @@ All optional, set in `docker-compose.yml`:
 | `FAVICON_FALLBACK` | `true` | ask services for their own favicon when the icon set misses |
 | `ALLOW_EDIT` | `true` | enable edit mode and the endpoints that write to it |
 | `ALLOWED_NETWORKS` | unset | CIDRs allowed to load the page at all; everything else gets 403 |
+| `DOCKER_TIMEOUT` | `20` | seconds any one Docker API call may take before it is a failure |
 | `SHOW_STATS` | `true` | allow stats at all: the vitals strip, per-container memory, and the header switch for them |
 | `CUSTOMISATIONS_PATH` | `/config/customisations.json` | where edit-mode changes are stored |
 | `ICON_MISS_TTL_HOURS` | `24` | how long a "no icon found" result is remembered |

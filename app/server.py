@@ -243,9 +243,23 @@ def _self_gateway(me) -> str | None:
     return None
 
 
+# How long any single Docker API call may take. docker-py's default is 60s,
+# which is longer than the whole refresh interval: a daemon that stops
+# answering (host under memory pressure, a storage driver stall) would then
+# hold this thread well past the point where the page has anything fresh to
+# say. Failing sooner turns a stall into a logged error and a stale-marked
+# snapshot, which is what the healthcheck can act on.
+DOCKER_TIMEOUT = float(os.environ.get("DOCKER_TIMEOUT", "20"))
+
+
+def _docker_client() -> docker.DockerClient:
+    return docker.DockerClient(
+        base_url="unix:///var/run/docker.sock", timeout=DOCKER_TIMEOUT)
+
+
 def _refresh() -> None:
     """Rebuild the app list and probe each service. Called by the refresh loop."""
-    client = docker.DockerClient(base_url="unix:///var/run/docker.sock")
+    client = _docker_client()
     try:
         containers = discovery.list_containers(client, INCLUDE_STOPPED)
 
@@ -782,16 +796,33 @@ def api_appearance() -> Response | tuple:
     return jsonify({"ok": True, "appearance": store.appearance()})
 
 
+# A snapshot older than this is treated as a failure, not just old news. The
+# refresh loop is a background thread: if it dies or wedges, gunicorn keeps
+# answering requests perfectly well from the last snapshot it took, and a
+# health check that only asks "has there ever been a scan?" stays green while
+# the page quietly shows a week-old view of the machine. Four intervals is
+# slack enough for a slow scan or a daemon hiccup to recover on its own.
+STALE_AFTER = max(REFRESH_SECONDS * 4, 120)
+
+
 @app.route("/healthz")
 def healthz():
     snap = _snapshot()
-    ok = snap["updated"] > 0
+    scanned = snap["updated"] > 0
+    age = (time.time() - snap["updated"]) if scanned else None
+    stale = bool(scanned and age > STALE_AFTER)
+    ok = scanned and not stale
     return jsonify({
         "ok": ok,
         "apps": len(snap["apps"]),
         "edge": snap["edge"],
         "host_ips": snap["host_ips"],
         "error": snap["error"],
+        # Seconds since the last *successful* scan, and whether that is now
+        # old enough to call this container broken rather than busy.
+        "last_scan_age": None if age is None else round(age, 1),
+        "stale_after": STALE_AFTER,
+        "stale": stale,
     }), (200 if ok else 503)
 
 

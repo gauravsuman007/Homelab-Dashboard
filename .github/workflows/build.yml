@@ -461,6 +461,36 @@ jobs:
           finally:
               server.ALLOW_EDIT = readonly
 
+          # Staleness. The failure this has to catch is the quiet one: the
+          # refresh loop is a background thread, so if it dies the page keeps
+          # answering from its last snapshot and a health check that only asks
+          # "has there ever been a scan?" stays green over a view of the
+          # machine that is hours out of date.
+          import json as _json, time as _time
+          assert client.get("/healthz").status_code == 503, "no scan yet is not healthy"
+
+          def scanned_at(seconds_ago):
+              with server._state_lock:
+                  server._state["updated"] = _time.time() - seconds_ago
+              r = client.get("/healthz")
+              return r.status_code, _json.loads(r.data)
+
+          code, body = scanned_at(0)
+          assert code == 200 and body["stale"] is False
+
+          code, body = scanned_at(server.STALE_AFTER - 5)
+          assert code == 200 and body["stale"] is False, "inside the window is busy, not broken"
+
+          code, body = scanned_at(86400)
+          assert code == 503 and body["stale"] is True, "a day-old snapshot must not report healthy"
+          assert body["last_scan_age"] > 86000, body["last_scan_age"]
+          # The page itself keeps working -- being stale is a reason to restart
+          # the container, not a reason to stop answering the people using it.
+          assert client.get("/").status_code == 200
+
+          with server._state_lock:
+              server._state["updated"] = 0.0
+
           # ALLOWED_NETWORKS. The failure that matters is the quiet one: a
           # check that looks enabled but lets everything through, or one that
           # locks out the container's own healthcheck.
