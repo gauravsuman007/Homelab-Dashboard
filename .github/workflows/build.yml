@@ -558,18 +558,21 @@ jobs:
 
   build:
     needs: check
-    runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
+    # One native runner per CPU family: arm64 is never emulated.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
-
-      - name: Set up Buildx
-        uses: docker/setup-buildx-action@v3
 
       - name: Log in to GHCR
         uses: docker/login-action@v3
@@ -610,22 +613,115 @@ jobs:
             type=sha,format=short
             type=raw,value=latest,enable={{is_default_branch}}
 
-      - name: Build and push
+      # 32-bit ARM only; arm64 runs natively on this runner.
+      - uses: docker/setup-qemu-action@v3
+        if: matrix.arch == 'arm64'
+        with:
+          platforms: arm
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        id: image
         uses: docker/build-push-action@v6
         with:
           context: .
-          platforms: ${{ env.PLATFORMS }}
-          # A pull request builds all four platforms but publishes nothing --
-          # the point there is to prove the build still works everywhere.
-          push: ${{ github.event_name != 'pull_request' }}
-          tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           provenance: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          platforms: ${{ matrix.arch == 'amd64' && 'linux/amd64,linux/386' || 'linux/arm64,linux/arm/v7' }}
+          outputs: >-
+            ${{ (github.event_name != 'pull_request') && format('type=image,"name={0}{1}",push-by-digest=true,name-canonical=true,push=true', env.GHCR_IMAGE, steps.hub.outputs.enabled == 'true' && format(',{0}', env.DOCKERHUB_IMAGE) || '') || 'type=cacheonly' }}
+          cache-from: type=gha,scope=image-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=image-${{ matrix.arch }}
+
+      - name: Export image digest
+        if: github.event_name != 'pull_request'
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          mkdir -p /tmp/digests/image
+          touch "/tmp/digests/image/${DIGEST#sha256:}"
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: digest-image-${{ matrix.arch }}
+          path: /tmp/digests/image/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    needs: [check, build]
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check for Docker Hub credentials
+        id: hub
+        run: |
+          if [ -n "${{ secrets.DOCKERHUB_TOKEN }}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::DOCKERHUB_TOKEN not set -- publishing to GHCR only"
+          fi
+
+      - name: Log in to Docker Hub
+        if: steps.hub.outputs.enabled == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Compute tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: |
+            ${{ env.GHCR_IMAGE }}
+            ${{ steps.hub.outputs.enabled == 'true' && env.DOCKERHUB_IMAGE || '' }}
+          # latest tracks the default branch; branches and tags get their own.
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=sha,format=short
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digest-image-*
+          path: /tmp/digests/image
+          merge-multiple: true
+
+      - name: Publish the multi-arch image manifest
+        working-directory: /tmp/digests/image
+        env:
+          IMAGES: "${{ env.GHCR_IMAGE }}${{ steps.hub.outputs.enabled == 'true' && format(',{0}', env.DOCKERHUB_IMAGE) || '' }}"
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          for image in $(tr ',' ' ' <<< "$IMAGES"); do
+            args=()
+            while read -r tag; do
+              if [[ "$tag" == "$image:"* ]]; then args+=(-t "$tag"); fi
+            done < <(tr ',' '\n' <<< "$TAGS")
+            docker buildx imagetools create "${args[@]}" $(printf "$image@sha256:%s " *)
+            docker buildx imagetools inspect "${args[1]}"
+          done
 
       - name: Summarise
-        if: github.event_name != 'pull_request'
         run: |
           {
             echo "### Published"
